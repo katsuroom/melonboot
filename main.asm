@@ -13,6 +13,7 @@ GRAVITY equ 3
 NUM_MELONS equ 15
 MELON_TIMER equ 12
 X_VEL equ 3
+COLLISION_OFFSET equ 2
 
 COLOR_WHITE equ 0x0F
 COLOR_GREEN equ 0x30
@@ -32,6 +33,9 @@ int 0x1a            ; system timer interrupt, time in %cx:dx
 mov [rand_next], dx
 
 game_loop:
+    cmp byte [dead], 0
+    jnz .draw
+
     ;;; INPUT ================
 
     mov ah, 0x02            ; func: shift status, store in %al
@@ -55,20 +59,7 @@ game_loop:
     call update_player
     call update_melons
 
-    ; update melon timer
-    sub byte [melon_timer], 1
-    jnz .melon_timer_end
-
-    ; spawn melon
-    call spawn_melon
-
-    ; TODO: test player collision
-
-    ; reset timer
-    mov byte [melon_timer], MELON_TIMER
-
-    .melon_timer_end:
-
+    .draw:
     ;;; DRAW ================
     ; draw background
     push 0xA000             ; es automatically multiplies by 16, use A000
@@ -120,17 +111,71 @@ update_player:
     ret
 
 
-spawn_melon:
+
+update_melons:
     mov si, melons          ; si = current melon pointer
-    xor edi, edi
     mov di, si
     add di, 4*NUM_MELONS    ; di = end address
 
-    ; iterate melon list until x < 0
+    ; update melon timer
+    sub byte [melon_timer], 1
+
+    .melon_timer_end:
+
     .loop:
         cmp word [si], 0
-        jge .next_melon
+        jl .check_timer     ; if x < 0, check timer
 
+        ; update melon x pos
+        sub word [si], X_VEL
+        
+        ; check collision with player
+
+        ; if p.x < m.x + 1 - width
+            mov ax, [player_x]
+            mov bx, [si]
+            sub bx, MELON_WIDTH-COLLISION_OFFSET
+            cmp ax, bx
+            jl .no_collision
+        
+        ; if p.x > m.x + width-1
+            mov ax, [player_x]
+            mov bx, [si]
+            add bx, MELON_WIDTH-COLLISION_OFFSET
+            cmp ax, bx
+            jg .no_collision
+
+        ; if p.y < m.y-(height-1)
+            mov ax, [player_y]
+            mov bx, [si+2]
+            sub bx, MELON_HEIGHT-COLLISION_OFFSET
+            cmp ax, bx
+            jl .no_collision
+
+        ; if p.y > m.y + height-1
+            mov ax, [player_y]
+            mov bx, [si+2]
+            add bx, MELON_HEIGHT-COLLISION_OFFSET
+            cmp ax, bx
+            jg .no_collision
+
+        .yes_collision:
+            mov byte [dead], 1
+            mov byte [player_color], 0x04
+            jmp .loop_end
+
+        .no_collision:
+        jmp .next_melon
+
+        .check_timer:
+        cmp byte [melon_timer], 0
+        jnz .next_melon
+        
+        .spawn_melon:
+
+        ; reset timer
+        mov byte [melon_timer], MELON_TIMER
+        
         ; reset x pos
         mov word [si], WIDTH-MELON_WIDTH
 
@@ -150,38 +195,11 @@ spawn_melon:
 
         mov [si+2], dx              ; set y pos
 
-        jmp .loop_end
 
         .next_melon:
         add si, 4           ; skip 2 words
-        cmp si, di          ; if si == di, break
-        je .err
-
-        jmp .loop
-    
-    .loop_end:
-    ret
-
-    .err:                   ; error, no melons available to spawn
-    jmp end
-
-
-update_melons:
-    mov si, melons          ; si = current melon pointer
-    mov di, si
-    add di, 4*NUM_MELONS    ; di = end address
-
-    .loop:
-        cmp word [si], 0
-        jl .next_melon
-
-        ; update melon x pos
-        sub word [si], X_VEL
-
-        .next_melon:
-        add si, 4           ; skip 2 words
-        cmp si, di          ; if si == di, break
-        je .loop_end
+        cmp si, di          ; if si >= di, break
+        jge .loop_end
 
         jmp .loop
 
@@ -265,6 +283,8 @@ melon_timer:
     db MELON_TIMER
 player_color:
     db COLOR_GREEN
+dead:
+    db 0
 
 
 end:
