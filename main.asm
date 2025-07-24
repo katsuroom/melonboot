@@ -1,0 +1,274 @@
+BITS 16
+org 0x7c00
+
+;;; CONTROLS: Left shift
+
+;;; variables
+WIDTH equ 320
+HEIGHT equ 200
+MELON_WIDTH equ 18
+MELON_HEIGHT equ 13
+GRAVITY equ 3
+
+NUM_MELONS equ 15
+MELON_TIMER equ 12
+X_VEL equ 3
+
+COLOR_WHITE equ 0x0F
+COLOR_GREEN equ 0x30
+
+TICK_RATE equ 16667
+
+;;; code
+
+; set vga graphics mode
+mov ah, 0x00                ; func: set mode
+mov al, 0x13                ; VGA mode 13: 256 colors, 320x200, 8 bits per pixel, buffer at 0xA0000
+int 0x10                    ; video interrupt
+
+; set random seed
+mov ah, 0x00        ; read system time
+int 0x1a            ; system timer interrupt, time in %cx:dx
+mov [rand_next], dx
+
+game_loop:
+    ;;; INPUT ================
+
+    mov ah, 0x02            ; func: shift status, store in %al
+    int 0x16                ; keyboard interrupt
+
+    and al, 0b10            ; mask bit 1: left shift key
+    cmp al, 0
+    jz .key_up              ; jump if no key press
+
+    ; left shift pressed
+    mov word [y_vel], -GRAVITY
+    jmp .end_input
+
+    .key_up:
+    mov word [y_vel], GRAVITY
+
+    .end_input:
+
+    ;;; UPDATE ================
+
+    call update_player
+    call update_melons
+
+    ; update melon timer
+    sub byte [melon_timer], 1
+    jnz .melon_timer_end
+
+    ; spawn melon
+    call spawn_melon
+
+    ; TODO: test player collision
+
+    ; reset timer
+    mov byte [melon_timer], MELON_TIMER
+
+    .melon_timer_end:
+
+    ;;; DRAW ================
+    ; draw background
+    push 0xA000             ; es automatically multiplies by 16, use A000
+    pop es                  ; es = 0xA0000
+    xor di, di              ; di = 0
+    mov al, COLOR_WHITE
+    mov cx, WIDTH*HEIGHT    ; repeat 320*200 times
+    rep stosb               ; mov %al starting at es:di for %cx times
+
+    ; draw debug byte
+    xor di, di
+    mov al, [debug]
+    mov es:di, al
+
+    ; draw melon
+    mov si, [player_x]
+    mov di, [player_y]
+    call draw_melon
+
+    ; draw enemy melons
+    call draw_enemy_melons
+
+    ; wait for timer
+    mov ah, 0x86            ; func: wait
+    mov cx, 0               ; wait for one unit
+    mov dx, TICK_RATE       ; 60 FPS = 16667 microseconds
+    int 0x15                ; system services interrupt
+
+    jmp game_loop
+
+
+update_player:
+    ; update player pos
+    mov ax, [y_vel]
+    add [player_y], ax
+    
+    ; check bottom bound
+    cmp word [player_y], HEIGHT - MELON_HEIGHT
+    jle .check_top_bound
+    mov word [player_y], HEIGHT - MELON_HEIGHT   ; y correction
+    jmp .update_player_end
+
+    .check_top_bound:
+    cmp word [player_y], 0
+    jge .update_player_end
+    mov word [player_y], 0   ; y correction
+
+    .update_player_end:
+    ret
+
+
+spawn_melon:
+    mov si, melons          ; si = current melon pointer
+    xor edi, edi
+    mov di, si
+    add di, 4*NUM_MELONS    ; di = end address
+
+    ; iterate melon list until x < 0
+    .loop:
+        cmp word [si], 0
+        jge .next_melon
+
+        ; reset x pos
+        mov word [si], WIDTH-MELON_WIDTH
+
+        ; get new random y
+        mov eax, [rand_next]
+        mov ebx, 7057       ; prime 1
+        mul ebx             ; eax = rand * prime
+        add eax, 6101       ; eax += prime 2
+        mov [rand_next], eax
+        and eax, 0x0000FFFF ; ax = rand
+
+        ; time % height
+        ; mov ax, dx                  ; ax = time
+        mov bx, HEIGHT-MELON_HEIGHT
+        xor dx, dx
+        div bx                      ; remainder in %dx
+
+        mov [si+2], dx              ; set y pos
+
+        jmp .loop_end
+
+        .next_melon:
+        add si, 4           ; skip 2 words
+        cmp si, di          ; if si == di, break
+        je .err
+
+        jmp .loop
+    
+    .loop_end:
+    ret
+
+    .err:                   ; error, no melons available to spawn
+    jmp end
+
+
+update_melons:
+    mov si, melons          ; si = current melon pointer
+    mov di, si
+    add di, 4*NUM_MELONS    ; di = end address
+
+    .loop:
+        cmp word [si], 0
+        jl .next_melon
+
+        ; update melon x pos
+        sub word [si], X_VEL
+
+        .next_melon:
+        add si, 4           ; skip 2 words
+        cmp si, di          ; if si == di, break
+        je .loop_end
+
+        jmp .loop
+
+    .loop_end:
+    ret
+
+
+draw_enemy_melons:
+    mov si, melons          ; si = current melon pointer
+    mov di, si
+    add di, 4*NUM_MELONS    ; di = end address
+
+    .loop:
+        cmp word [si], 0
+        jl .next_melon
+
+        ; draw melon
+        push si
+        push di
+        mov di, [si+2]      ; di = y
+        mov si, [si]        ; si = x
+        call draw_melon
+        pop di
+        pop si
+
+        .next_melon:
+        add si, 4           ; skip 2 words
+        cmp si, di          ; if si == di, break
+        je .loop_end
+
+        jmp .loop
+
+    .loop_end:
+    ret
+
+draw_melon:
+    ; si = x
+    ; di = y
+
+    ; calculate offset from x and y
+    mov ax, di              ; ax = y
+    mov bx, WIDTH
+    mul bx                  ; ax *= 320
+    add ax, si              ; ax += x
+    mov di, ax              ; di = offset
+
+    ; draw sprite
+    mov bx, MELON_HEIGHT    ; loop HEIGHT times
+
+    .loop:
+        mov al, [player_color]  ; default: COLOR_GREEN
+        mov cx, MELON_WIDTH
+        rep stosb
+
+        sub bx, 1
+        cmp bx, 0
+        jz .loop_end
+
+        add di, WIDTH
+        sub di, MELON_WIDTH
+        jmp .loop
+    
+    .loop_end:
+    ret
+
+
+
+melons:
+    times NUM_MELONS*2 dw -1        ; init x and y to -1
+rand_next:
+    dd 0
+player_x:
+    dw WIDTH/2 - MELON_WIDTH/2      ; middle
+player_y:
+    dw HEIGHT/2 - MELON_HEIGHT/2    ; middle
+y_vel:
+    dw GRAVITY
+debug:
+    db 0
+melon_timer:
+    db MELON_TIMER
+player_color:
+    db COLOR_GREEN
+
+
+end:
+
+;;; end signature
+times 510-($-$$) db 0
+dw 0xAA55
