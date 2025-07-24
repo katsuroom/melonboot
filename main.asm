@@ -10,7 +10,7 @@ MELON_WIDTH equ 18
 MELON_HEIGHT equ 13
 GRAVITY equ 3
 
-NUM_MELONS equ 15
+NUM_MELONS equ 10
 MELON_TIMER equ 12
 X_VEL equ 3
 COLLISION_OFFSET equ 2
@@ -23,19 +23,17 @@ TICK_RATE equ 16667
 ;;; code
 
 ; set vga graphics mode
-mov ah, 0x00                ; func: set mode
-mov al, 0x13                ; VGA mode 13: 256 colors, 320x200, 8 bits per pixel, buffer at 0xA0000
+; ah: func: set mode
+; al: VGA mode 13: 256 colors, 320x200, 8 bits per pixel, buffer at 0xA0000
+mov ax, 0x0013
 int 0x10                    ; video interrupt
 
 ; set random seed
-mov ah, 0x00        ; read system time
+xor ax, ax          ; mov ah, 0x00: read system time
 int 0x1a            ; system timer interrupt, time in %cx:dx
 mov [rand_next], dx
 
 game_loop:
-    cmp byte [dead], 0
-    jnz .draw
-
     ;;; INPUT ================
 
     mov ah, 0x02            ; func: shift status, store in %al
@@ -54,7 +52,24 @@ game_loop:
 
     .end_input:
 
+    ; check if dead
+    cmp byte [dead], 1
+    jne .update
+
+    ; reset game
+    cmp al, 0
+    jz .no_reset
+    
+    mov byte [dead], 0          ; dead = false    
+    call reset_melons
+
+    .no_reset:
+
+    jmp .draw_end
+
     ;;; UPDATE ================
+
+    .update:
 
     call update_player
     call update_melons
@@ -82,6 +97,34 @@ game_loop:
     ; draw enemy melons
     call draw_enemy_melons
 
+    ; draw death message
+    cmp byte [dead], 0
+    je .draw_end
+
+    mov ah, 0x02            ; func: set cursor pos
+    xor dx, dx              ; pos = 0, 0
+    mov bh, 0               ; first page
+    int 0x10                ; video interrupt
+
+    ; print dead_msg
+    push 0
+    pop es                  ; es = 0
+    mov bp, game_over_msg
+
+    ; ah: func: write string
+    ; al: attribute in %bl, do not move cursor
+    mov ax, 0x1300
+                            
+    mov bl, 0x0F            ; color
+
+    ; dh: row 11
+    ; dl: row 16
+    mov dx, 0x0B10
+    mov cx, 9               ; string length
+    int 0x10
+
+    .draw_end:
+
     ; wait for timer
     mov ah, 0x86            ; func: wait
     mov cx, 0               ; wait for one unit
@@ -90,6 +133,24 @@ game_loop:
 
     jmp game_loop
 
+reset_melons:
+    mov si, melons          ; si = current melon pointer
+    xor di, di
+
+    .loop:
+        mov word [si], -1
+        mov word [si+2], -1
+
+        ; next
+        add si, 4           ; skip 2 words
+        inc di
+        cmp di, NUM_MELONS
+        je .loop_end
+
+        jmp .loop
+
+    .loop_end:
+    ret
 
 update_player:
     ; update player pos
@@ -114,8 +175,7 @@ update_player:
 
 update_melons:
     mov si, melons          ; si = current melon pointer
-    mov di, si
-    add di, 4*NUM_MELONS    ; di = end address
+    xor di, di              ; di = 0
 
     ; update melon timer
     sub byte [melon_timer], 1
@@ -160,8 +220,7 @@ update_melons:
             jg .no_collision
 
         .yes_collision:
-            mov byte [dead], 1
-            mov byte [player_color], 0x04
+            mov byte [dead], 1      ; dead = true
             jmp .loop_end
 
         .no_collision:
@@ -188,7 +247,6 @@ update_melons:
         and eax, 0x0000FFFF ; ax = rand
 
         ; time % height
-        ; mov ax, dx                  ; ax = time
         mov bx, HEIGHT-MELON_HEIGHT
         xor dx, dx
         div bx                      ; remainder in %dx
@@ -197,9 +255,10 @@ update_melons:
 
 
         .next_melon:
-        add si, 4           ; skip 2 words
-        cmp si, di          ; if si >= di, break
-        jge .loop_end
+        add si, 4               ; skip 2 words
+        inc di                  ; di++
+        cmp di, NUM_MELONS      ; di == NUM_MELONS, break
+        je .loop_end
 
         jmp .loop
 
@@ -209,8 +268,7 @@ update_melons:
 
 draw_enemy_melons:
     mov si, melons          ; si = current melon pointer
-    mov di, si
-    add di, 4*NUM_MELONS    ; di = end address
+    xor di, di
 
     .loop:
         cmp word [si], 0
@@ -227,7 +285,8 @@ draw_enemy_melons:
 
         .next_melon:
         add si, 4           ; skip 2 words
-        cmp si, di          ; if si == di, break
+        inc di
+        cmp di, NUM_MELONS
         je .loop_end
 
         jmp .loop
@@ -285,6 +344,8 @@ player_color:
     db COLOR_GREEN
 dead:
     db 0
+game_over_msg:
+    db "game over"
 
 
 end:
