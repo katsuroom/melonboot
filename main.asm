@@ -10,8 +10,8 @@ MELON_WIDTH equ 18
 MELON_HEIGHT equ 13
 GRAVITY equ 3
 
-NUM_MELONS equ 10
-MELON_TIMER equ 12
+NUM_MELONS equ 8
+MELON_TIMER equ 15
 X_VEL equ 3
 COLLISION_OFFSET equ 2
 
@@ -100,7 +100,7 @@ game_loop:
 
 
     ; draw melon
-    mov bx, [player_x]
+    movzx bx, [player_x]
     mov al, [player_y]
     call draw_melon
 
@@ -201,14 +201,15 @@ update_melons:
         ; check collision with player
 
         ; if p.x < m.x + 1 - width
-            mov ax, [player_x]
+            movzx dx, [player_x]
+            mov ax, dx
             mov bx, [si]
             sub bx, MELON_WIDTH-COLLISION_OFFSET
             cmp ax, bx
             jl .no_collision
         
         ; if p.x > m.x + width-1
-            mov ax, [player_x]
+            mov ax, dx
             mov bx, [si]
             add bx, MELON_WIDTH-COLLISION_OFFSET
             cmp ax, bx
@@ -340,7 +341,7 @@ melons:
 rand_next:
     dd 0
 player_x:
-    dw WIDTH/2 - MELON_WIDTH/2      ; middle
+    db WIDTH/2 - MELON_WIDTH/2      ; middle
 player_y:
     dw HEIGHT/2 - MELON_HEIGHT/2    ; middle
 y_vel:
