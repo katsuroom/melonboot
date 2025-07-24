@@ -16,7 +16,7 @@ X_VEL equ 3
 COLLISION_OFFSET equ 2
 
 COLOR_WHITE equ 0x0F
-COLOR_GREEN equ 0x30
+COLOR_GREEN equ 0x02
 
 TICK_RATE equ 16667
 
@@ -44,11 +44,11 @@ game_loop:
     jz .key_up              ; jump if no key press
 
     ; left shift pressed
-    mov word [y_vel], -GRAVITY
+    mov byte [y_vel], -GRAVITY
     jmp .end_input
 
     .key_up:
-    mov word [y_vel], GRAVITY
+    mov byte [y_vel], GRAVITY
 
     .end_input:
 
@@ -62,9 +62,8 @@ game_loop:
     
     mov byte [dead], 0          ; dead = false    
     call reset_melons
-
+    jmp .update
     .no_reset:
-
     jmp .draw_end
 
     ;;; UPDATE ================
@@ -74,24 +73,35 @@ game_loop:
     call update_player
     call update_melons
 
+    ; DEBUG: check if player is < 0
+    cmp word [player_y], 0
+    jl end
+
     .draw:
     ;;; DRAW ================
     ; draw background
     push 0xA000             ; es automatically multiplies by 16, use A000
     pop es                  ; es = 0xA0000
     xor di, di              ; di = 0
-    mov al, COLOR_WHITE
-    mov cx, WIDTH*HEIGHT    ; repeat 320*200 times
-    rep stosb               ; mov %al starting at es:di for %cx times
 
-    ; draw debug byte
-    xor di, di
-    mov al, [debug]
-    mov es:di, al
+    ; 0x38 -> 0x4C
+    mov dx, WIDTH*10        ; num rows
+    mov al, 0x67            ; starting color
+    mov bx, 20              ; counter = height / rows
+    .bg_loop:
+        mov cx, dx
+        rep stosb
+        dec bx              ; counter --
+        dec al              ; change color
+        cmp bx, 0
+        jz .bg_loop_end
+        jmp .bg_loop
+    .bg_loop_end:
+
 
     ; draw melon
-    mov si, [player_x]
-    mov di, [player_y]
+    mov bx, [player_x]
+    mov al, [player_y]
     call draw_melon
 
     ; draw enemy melons
@@ -154,7 +164,7 @@ reset_melons:
 
 update_player:
     ; update player pos
-    mov ax, [y_vel]
+    movsx ax, [y_vel]
     add [player_y], ax
     
     ; check bottom bound
@@ -167,7 +177,6 @@ update_player:
     cmp word [player_y], 0
     jge .update_player_end
     mov word [player_y], 0   ; y correction
-
     .update_player_end:
     ret
 
@@ -277,8 +286,8 @@ draw_enemy_melons:
         ; draw melon
         push si
         push di
-        mov di, [si+2]      ; di = y
-        mov si, [si]        ; si = x
+        mov al, [si+2]      ; ax = y
+        mov bx, [si]        ; bx = x
         call draw_melon
         pop di
         pop si
@@ -295,21 +304,21 @@ draw_enemy_melons:
     ret
 
 draw_melon:
-    ; si = x
-    ; di = y
+    ; bx = x
+    ; al = y
+    xor ah, ah
 
     ; calculate offset from x and y
-    mov ax, di              ; ax = y
-    mov bx, WIDTH
-    mul bx                  ; ax *= 320
-    add ax, si              ; ax += x
+    mov cx, WIDTH
+    mul cx                  ; ax *= 320
+    add ax, bx              ; ax += x
     mov di, ax              ; di = offset
 
     ; draw sprite
     mov bx, MELON_HEIGHT    ; loop HEIGHT times
 
     .loop:
-        mov al, [player_color]  ; default: COLOR_GREEN
+        mov al, COLOR_GREEN  ; default: COLOR_GREEN
         mov cx, MELON_WIDTH
         rep stosb
 
@@ -335,13 +344,9 @@ player_x:
 player_y:
     dw HEIGHT/2 - MELON_HEIGHT/2    ; middle
 y_vel:
-    dw GRAVITY
-debug:
-    db 0
+    db GRAVITY
 melon_timer:
     db MELON_TIMER
-player_color:
-    db COLOR_GREEN
 dead:
     db 0
 game_over_msg:
