@@ -35,7 +35,6 @@ int 0x1a            ; system timer interrupt, time in %cx:dx
 mov [rand_next], dx
 
 game_loop:
-    
 
     .draw:
     ;;; DRAW ================
@@ -101,7 +100,8 @@ game_loop:
 
     .draw_end:
 
-    ; check if dead
+    ;;; CHECK IF DEAD ================
+
     cmp byte [dead], 1
     jne .input
 
