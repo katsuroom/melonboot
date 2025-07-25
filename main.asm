@@ -17,6 +17,7 @@ COLLISION_OFFSET equ 2
 
 COLOR_WHITE equ 0x0F
 COLOR_GREEN equ 0x02
+COLOR_LIGHTGREEN equ 0x48
 
 TICK_RATE equ 16667
 
@@ -34,48 +35,7 @@ int 0x1a            ; system timer interrupt, time in %cx:dx
 mov [rand_next], dx
 
 game_loop:
-    ;;; INPUT ================
-
-    mov ah, 0x02            ; func: shift status, store in %al
-    int 0x16                ; keyboard interrupt
-
-    and al, 0b10            ; mask bit 1: left shift key
-    cmp al, 0
-    jz .key_up              ; jump if no key press
-
-    ; left shift pressed
-    mov byte [y_vel], -GRAVITY
-    jmp .end_input
-
-    .key_up:
-    mov byte [y_vel], GRAVITY
-
-    .end_input:
-
-    ; check if dead
-    cmp byte [dead], 1
-    jne .update
-
-    ; reset game
-    cmp al, 0
-    jz .no_reset
     
-    mov byte [dead], 0          ; dead = false    
-    call reset_melons
-    jmp .update
-    .no_reset:
-    jmp .draw_end
-
-    ;;; UPDATE ================
-
-    .update:
-
-    call update_player
-    call update_melons
-
-    ; DEBUG: check if player is < 0
-    cmp word [player_y], 0
-    jl end
 
     .draw:
     ;;; DRAW ================
@@ -84,7 +44,13 @@ game_loop:
     pop es                  ; es = 0xA0000
     xor di, di              ; di = 0
 
-    ; 0x38 -> 0x4C
+
+    ; white background
+    ; mov al, COLOR_WHITE
+    ; mov cx, WIDTH*HEIGHT
+    ; rep stosb
+
+    ; colored background
     mov dx, WIDTH*10        ; num rows
     mov al, 0x67            ; starting color
     mov bx, 20              ; counter = height / rows
@@ -128,12 +94,52 @@ game_loop:
     mov bl, 0x0F            ; color
 
     ; dh: row 11
-    ; dl: row 16
-    mov dx, 0x0B10
-    mov cx, 9               ; string length
+    ; dl: col 15
+    mov dx, 0x0B0F
+    mov cx, 11               ; string length
     int 0x10
 
     .draw_end:
+
+    ; check if dead
+    cmp byte [dead], 1
+    jne .input
+
+    ; wait for keypress
+    mov ah, 0x00    ; func: wait for key
+    int 0x16        ; keyboard interrupt
+
+    ; reset game
+    mov byte [dead], 0          ; dead = false
+    mov word [player_y], HEIGHT/2 - MELON_HEIGHT/2
+    call reset_melons
+
+    jmp .update
+
+    ;;; INPUT ================
+    .input:
+    mov ah, 0x02            ; func: shift status, store in %al
+    int 0x16                ; keyboard interrupt
+
+    and al, 0b10            ; mask bit 1: left shift key
+    cmp al, 0
+    jz .key_up              ; jump if no key press
+
+    ; left shift pressed
+    mov byte [y_vel], -GRAVITY
+    jmp .end_input
+
+    .key_up:
+    mov byte [y_vel], GRAVITY
+
+    .end_input:
+
+    ;;; UPDATE ================
+
+    .update:
+
+    call update_player
+    call update_melons
 
     ; wait for timer
     mov ah, 0x86            ; func: wait
@@ -144,22 +150,13 @@ game_loop:
     jmp game_loop
 
 reset_melons:
-    mov si, melons          ; si = current melon pointer
-    xor di, di
+    push 0
+    pop es
+    mov di, melons
 
-    .loop:
-        mov word [si], -1
-        mov word [si+2], -1
-
-        ; next
-        add si, 4           ; skip 2 words
-        inc di
-        cmp di, NUM_MELONS
-        je .loop_end
-
-        jmp .loop
-
-    .loop_end:
+    mov al, 0xFF
+    mov cx, NUM_MELONS*4
+    rep stosb
     ret
 
 update_player:
@@ -171,25 +168,25 @@ update_player:
     cmp word [player_y], HEIGHT - MELON_HEIGHT
     jle .check_top_bound
     mov word [player_y], HEIGHT - MELON_HEIGHT   ; y correction
+    inc byte [dead]
     jmp .update_player_end
 
     .check_top_bound:
     cmp word [player_y], 0
     jge .update_player_end
     mov word [player_y], 0   ; y correction
+    inc byte [dead]
     .update_player_end:
     ret
-
-
 
 update_melons:
     mov si, melons          ; si = current melon pointer
     xor di, di              ; di = 0
 
     ; update melon timer
-    sub byte [melon_timer], 1
-
-    .melon_timer_end:
+    cmp byte [melon_timer], 0
+    jz .loop
+    dec byte [melon_timer]
 
     .loop:
         cmp word [si], 0
@@ -311,27 +308,36 @@ draw_melon:
 
     ; calculate offset from x and y
     mov cx, WIDTH
-    mul cx                  ; ax *= 320
-    add ax, bx              ; ax += x
-    mov di, ax              ; di = offset
+    mul cx                      ; ax *= 320
+    add ax, bx                  ; ax += x
+    mov di, ax                  ; di = offset
 
-    ; draw sprite
-    mov bx, MELON_HEIGHT    ; loop HEIGHT times
-
+    mov bx, MELON_HEIGHT        ; loop HEIGHT times
     .loop:
-        mov al, COLOR_GREEN  ; default: COLOR_GREEN
+        cmp bx, 4               ; change color
+        je .light_green
+        cmp bx, 10
+        je .light_green
+
+        mov al, COLOR_GREEN
+        jmp .loop_draw
+        .light_green:
+        mov al, COLOR_LIGHTGREEN
+
+        .loop_draw:
         mov cx, MELON_WIDTH
         rep stosb
+
+        add di, WIDTH-MELON_WIDTH
 
         sub bx, 1
         cmp bx, 0
         jz .loop_end
 
-        add di, WIDTH
-        sub di, MELON_WIDTH
         jmp .loop
     
     .loop_end:
+
     ret
 
 
@@ -349,9 +355,9 @@ y_vel:
 melon_timer:
     db MELON_TIMER
 dead:
-    db 0
+    db 1
 game_over_msg:
-    db "game over"
+    db "press a key"
 
 
 end:
