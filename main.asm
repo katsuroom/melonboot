@@ -10,10 +10,12 @@ MELON_WIDTH equ 18
 MELON_HEIGHT equ 13
 GRAVITY equ 3
 
+PLAYER_X equ WIDTH/2 - MELON_WIDTH/2
+
 NUM_MELONS equ 8
-MELON_TIMER equ 15
-X_VEL equ 3
-COLLISION_OFFSET equ 2
+MELON_TIMER equ 10
+X_VEL equ 5
+COLLISION_OFFSET equ 1
 
 COLOR_WHITE equ 0x0F
 COLOR_GREEN equ 0x02
@@ -50,41 +52,92 @@ game_loop:
     ; rep stosb
 
     ; colored background
-    mov dx, WIDTH*10        ; num rows
+    mov dx, WIDTH*10        ; num rows per color
     mov al, 0x67            ; starting color
     mov bx, 20              ; counter = height / rows
     .bg_loop:
-        mov cx, dx
+        mov cx, dx          ; cx = num rows
         rep stosb
         dec bx              ; counter --
         dec al              ; change color
-        cmp bx, 0
+        test bx, bx
         jz .bg_loop_end
         jmp .bg_loop
     .bg_loop_end:
 
 
-    ; draw melon
-    movzx bx, [player_x]
+    ; draw player melon
+    mov bx, PLAYER_X
     mov al, [player_y]
     call draw_melon
 
     ; draw enemy melons
-    call draw_enemy_melons
+    .draw_enemy_melons:
+        mov si, melons          ; si = current melon pointer
+        xor di, di
+
+        .draw_enemy_loop:
+            cmp word [si], 0
+            jl .next_enemy_melon
+
+            ; draw melon
+            push si
+            push di
+            mov al, [si+2]      ; ax = y
+            mov bx, [si]        ; bx = x
+            call draw_melon
+            pop di
+            pop si
+
+            .next_enemy_melon:
+            add si, 3           ; skip 2 words
+            inc di
+            cmp di, NUM_MELONS
+            je .draw_enemy_end
+
+            jmp .draw_enemy_loop
+
+        .draw_enemy_end:
+
+
+    ; draw score
+    mov ax, [score]
+    mov bx, 10
+    xor dx, dx
+    div bx
+    xor dx, dx
+    div bx
+    ; ax = score / 10
+    ; dx = score % 10
+
+    push dx                 ; score % 10
+    ; reset cursor
+    xor dx, dx              ; row = 0, col = 0
+    mov ah, 0x02            ; func: set pos
+    xor bh, bh
+    int 0x10
+
+    call write_char
+
+    ; move cursor forward
+    mov dx, 0x0001          ; row 0, col 1
+    mov ah, 0x02            ; func: set pos
+    xor bh, bh
+    int 0x10
+
+    pop ax
+    call write_char
+
 
     ; draw death message
     cmp byte [dead], 0
     je .draw_end
 
-    mov ah, 0x02            ; func: set cursor pos
-    xor dx, dx              ; pos = 0, 0
-    mov bh, 0               ; first page
-    int 0x10                ; video interrupt
-
     ; print dead_msg
     push 0
     pop es                  ; es = 0
     mov bp, game_over_msg
+    mov cx, 5               ; string length
 
     ; ah: func: write string
     ; al: attribute in %bl, do not move cursor
@@ -93,9 +146,8 @@ game_loop:
     mov bl, 0x0F            ; color
 
     ; dh: row 11
-    ; dl: col 15
-    mov dx, 0x0B0F
-    mov cx, 11               ; string length
+    ; dl: col 18
+    mov dx, 0x0B12
     int 0x10
 
     .draw_end:
@@ -112,7 +164,16 @@ game_loop:
     ; reset game
     mov byte [dead], 0          ; dead = false
     mov word [player_y], HEIGHT/2 - MELON_HEIGHT/2
-    call reset_melons
+    mov word [score], 0
+
+    .reset_melons:
+        push 0
+        pop es
+        mov di, melons
+
+        mov al, 0xFF
+        mov cx, NUM_MELONS*3
+        rep stosb
 
     jmp .update
 
@@ -121,24 +182,43 @@ game_loop:
     mov ah, 0x02            ; func: shift status, store in %al
     int 0x16                ; keyboard interrupt
 
-    and al, 0b10            ; mask bit 1: left shift key
+    and al, 0b1111          ; bit mask: alt, ctrl, left shift, right shift
     cmp al, 0
     jz .key_up              ; jump if no key press
 
     ; left shift pressed
-    mov byte [y_vel], -GRAVITY
+    mov al, -GRAVITY
     jmp .end_input
 
     .key_up:
-    mov byte [y_vel], GRAVITY
-
+    mov al, GRAVITY
     .end_input:
 
     ;;; UPDATE ================
 
     .update:
+    
+    .update_player:
+        ; gravity in %al
+        ; update player pos
+        movsx ax, al
+        add [player_y], ax
 
-    call update_player
+        .check_top_bound:
+        cmp word [player_y], 0
+        jge .check_bottom_bound
+        mov word [player_y], 0   ; y correction
+        inc byte [dead]
+        jmp .update_player_end
+        
+        .check_bottom_bound:
+        cmp word [player_y], HEIGHT - MELON_HEIGHT
+        jle .update_player_end
+        mov word [player_y], HEIGHT - MELON_HEIGHT   ; y correction
+        inc byte [dead]
+
+        .update_player_end:
+
     call update_melons
 
     ; wait for timer
@@ -149,35 +229,6 @@ game_loop:
 
     jmp game_loop
 
-reset_melons:
-    push 0
-    pop es
-    mov di, melons
-
-    mov al, 0xFF
-    mov cx, NUM_MELONS*4
-    rep stosb
-    ret
-
-update_player:
-    ; update player pos
-    movsx ax, [y_vel]
-    add [player_y], ax
-    
-    ; check bottom bound
-    cmp word [player_y], HEIGHT - MELON_HEIGHT
-    jle .check_top_bound
-    mov word [player_y], HEIGHT - MELON_HEIGHT   ; y correction
-    inc byte [dead]
-    jmp .update_player_end
-
-    .check_top_bound:
-    cmp word [player_y], 0
-    jge .update_player_end
-    mov word [player_y], 0   ; y correction
-    inc byte [dead]
-    .update_player_end:
-    ret
 
 update_melons:
     mov si, melons          ; si = current melon pointer
@@ -198,15 +249,14 @@ update_melons:
         ; check collision with player
 
         ; if p.x < m.x + 1 - width
-            movzx dx, [player_x]
-            mov ax, dx
+            mov ax, PLAYER_X
             mov bx, [si]
             sub bx, MELON_WIDTH-COLLISION_OFFSET
             cmp ax, bx
             jl .no_collision
         
         ; if p.x > m.x + width-1
-            mov ax, dx
+            ; mov ax, dx
             mov bx, [si]
             add bx, MELON_WIDTH-COLLISION_OFFSET
             cmp ax, bx
@@ -214,14 +264,14 @@ update_melons:
 
         ; if p.y < m.y-(height-1)
             mov ax, [player_y]
-            mov bx, [si+2]
+            movzx bx, [si+2]
             sub bx, MELON_HEIGHT-COLLISION_OFFSET
             cmp ax, bx
             jl .no_collision
 
         ; if p.y > m.y + height-1
-            mov ax, [player_y]
-            mov bx, [si+2]
+            ; mov ax, dx
+            movzx bx, [si+2]
             add bx, MELON_HEIGHT-COLLISION_OFFSET
             cmp ax, bx
             jg .no_collision
@@ -236,8 +286,6 @@ update_melons:
         .check_timer:
         cmp byte [melon_timer], 0
         jnz .next_melon
-        
-        .spawn_melon:
 
         ; reset timer
         mov byte [melon_timer], MELON_TIMER
@@ -250,19 +298,19 @@ update_melons:
         mov ebx, 7057       ; prime 1
         mul ebx             ; eax = rand * prime
         add eax, 6101       ; eax += prime 2
-        mov [rand_next], eax
-        and eax, 0x0000FFFF ; ax = rand
+        mov [rand_next], ax ; ax = rand
 
         ; time % height
         mov bx, HEIGHT-MELON_HEIGHT
         xor dx, dx
         div bx                      ; remainder in %dx
 
-        mov [si+2], dx              ; set y pos
+        mov [si+2], dl              ; set y pos
 
+        inc word [score]            ; increment score
 
         .next_melon:
-        add si, 4               ; skip 2 words
+        add si, 3               ; skip 2 words
         inc di                  ; di++
         cmp di, NUM_MELONS      ; di == NUM_MELONS, break
         je .loop_end
@@ -273,33 +321,7 @@ update_melons:
     ret
 
 
-draw_enemy_melons:
-    mov si, melons          ; si = current melon pointer
-    xor di, di
 
-    .loop:
-        cmp word [si], 0
-        jl .next_melon
-
-        ; draw melon
-        push si
-        push di
-        mov al, [si+2]      ; ax = y
-        mov bx, [si]        ; bx = x
-        call draw_melon
-        pop di
-        pop si
-
-        .next_melon:
-        add si, 4           ; skip 2 words
-        inc di
-        cmp di, NUM_MELONS
-        je .loop_end
-
-        jmp .loop
-
-    .loop_end:
-    ret
 
 draw_melon:
     ; bx = x
@@ -340,24 +362,30 @@ draw_melon:
 
     ret
 
+write_char:
+    ; char in %al
+    add ax, 48              ; 48: char '0'
+    mov bx, 0x000F          ; page number 0, color
+    mov cx, 1               ; char count: 1
+    mov ah, 0x09            ; func: write attribute/character
+    int 0x10
+    ret
 
 
 melons:
-    times NUM_MELONS*2 dw -1        ; init x and y to -1
+    times NUM_MELONS*3 db -1        ; init x (word) and y (byte) to -1
 rand_next:
-    dd 0
-player_x:
-    db WIDTH/2 - MELON_WIDTH/2      ; middle
+    dw 0
+score:
+    dw 0
 player_y:
     dw HEIGHT/2 - MELON_HEIGHT/2    ; middle
-y_vel:
-    db GRAVITY
 melon_timer:
     db MELON_TIMER
 dead:
     db 1
 game_over_msg:
-    db "press a key"
+    db "press"
 
 
 end:

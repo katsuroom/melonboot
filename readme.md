@@ -1,10 +1,12 @@
-# bootloader
+# melonx86
 
-Bootloader for x86 (i386).
+Melon game written in a 512-byte bootloader for x86 (i386).
 
 ## How to Run
 Build binary: `make`  
 Run in QEMU: `make run`
+
+Shift/Ctrl/Alt to move up, press any key to start the game.
 
 ## Initialization
 The bootloader must fit within 512 bytes.
@@ -34,12 +36,14 @@ int 0x10            # video interrupt
 ```
 
 ## References
-"Making Snake Boot Sector Game in Assembly (x86)" by Nir Lichtman
+"Making Snake Boot Sector Game in Assembly (x86)" by Nir Lichtman  
 https://www.youtube.com/watch?v=tHO5x_Ha6pE
-
 
 IBM BIOS Interface Technical Reference (1987)  
 https://bitsavers.trailing-edge.com/pdf/ibm/pc/ps2/PS2_and_PC_BIOS_Interface_Technical_Reference_Apr87.pdf
+
+Linear Congruential Generator (pseudorandom)  
+https://en.wikipedia.org/wiki/Linear_congruential_generator
 
 VGA Color Palettes  
 https://www.fountainware.com/EXPL/vga_color_palettes.htm
