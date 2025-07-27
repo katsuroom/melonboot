@@ -137,7 +137,7 @@ game_loop:
     push 0
     pop es                  ; es = 0
     mov bp, game_over_msg
-    mov cx, 5               ; string length
+    mov cx, 11              ; string length
 
     ; ah: func: write string
     ; al: attribute in %bl, do not move cursor
@@ -147,7 +147,7 @@ game_loop:
 
     ; dh: row 11
     ; dl: col 18
-    mov dx, 0x0B12
+    mov dx, 0x0B0F
     int 0x10
 
     .draw_end:
@@ -171,7 +171,7 @@ game_loop:
         pop es
         mov di, melons
 
-        mov al, 0xFF
+        mov al, 0xFF            ; write -1 to all bytes
         mov cx, NUM_MELONS*3
         rep stosb
 
@@ -202,44 +202,34 @@ game_loop:
         ; gravity in %al
         ; update player pos
         movsx ax, al
-        add [player_y], ax
+        add ax, [player_y]          ; ax = updated player y
 
         .check_top_bound:
-        cmp word [player_y], 0
+        test ax, ax                 ; cmp ax, 0
         jge .check_bottom_bound
-        mov word [player_y], 0   ; y correction
+        xor ax, ax                  ; ax = 0, y correction
         inc byte [dead]
         jmp .update_player_end
         
         .check_bottom_bound:
-        cmp word [player_y], HEIGHT - MELON_HEIGHT
+        cmp ax, HEIGHT - MELON_HEIGHT
         jle .update_player_end
-        mov word [player_y], HEIGHT - MELON_HEIGHT   ; y correction
+        mov ax, HEIGHT - MELON_HEIGHT   ; y correction
         inc byte [dead]
 
         .update_player_end:
+        mov [player_y], ax          ; update player y
 
-    call update_melons
-
-    ; wait for timer
-    mov ah, 0x86            ; func: wait
-    mov cx, 0               ; wait for one unit
-    mov dx, TICK_RATE       ; 60 FPS = 16667 microseconds
-    int 0x15                ; system services interrupt
-
-    jmp game_loop
-
-
-update_melons:
+    .update_melons:
     mov si, melons          ; si = current melon pointer
     xor di, di              ; di = 0
 
     ; update melon timer
     cmp byte [melon_timer], 0
-    jz .loop
+    jz .update_melon_loop
     dec byte [melon_timer]
 
-    .loop:
+    .update_melon_loop:
         cmp word [si], 0
         jl .check_timer     ; if x < 0, check timer
 
@@ -278,7 +268,7 @@ update_melons:
 
         .yes_collision:
             mov byte [dead], 1      ; dead = true
-            jmp .loop_end
+            jmp .update_melon_loop_end
 
         .no_collision:
         jmp .next_melon
@@ -313,14 +303,19 @@ update_melons:
         add si, 3               ; skip 2 words
         inc di                  ; di++
         cmp di, NUM_MELONS      ; di == NUM_MELONS, break
-        je .loop_end
+        je .update_melon_loop_end
 
-        jmp .loop
+        jmp .update_melon_loop
 
-    .loop_end:
-    ret
+        .update_melon_loop_end:
 
+    ; wait for timer
+    mov ah, 0x86            ; func: wait
+    mov cx, 0               ; wait for one unit
+    mov dx, TICK_RATE       ; 60 FPS = 16667 microseconds
+    int 0x15                ; system services interrupt
 
+    jmp game_loop
 
 
 draw_melon:
@@ -363,11 +358,11 @@ draw_melon:
     ret
 
 write_char:
-    ; char in %al
-    add ax, 48              ; 48: char '0'
+    ; int in %al
+    add al, 48              ; 48: char '0'
+    mov ah, 0x09            ; func: write attribute/character
     mov bx, 0x000F          ; page number 0, color
     mov cx, 1               ; char count: 1
-    mov ah, 0x09            ; func: write attribute/character
     int 0x10
     ret
 
@@ -385,7 +380,7 @@ melon_timer:
 dead:
     db 1
 game_over_msg:
-    db "press"
+    db "press a key"
 
 
 end:

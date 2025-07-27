@@ -1,4 +1,4 @@
-# melonx86
+# melonboot
 
 Melon game written in a 512-byte bootloader for x86 (i386).
 
