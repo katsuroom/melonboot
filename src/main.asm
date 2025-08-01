@@ -155,7 +155,7 @@ game_loop:
     ;;; CHECK IF DEAD ================
 
     cmp byte [dead], 1
-    jne .input
+    jne .read_key
 
     ; wait for keypress
     mov ah, 0x00    ; func: wait for key
@@ -178,6 +178,17 @@ game_loop:
     jmp .update
 
     ;;; INPUT ================
+
+    ; clear any keypresses
+    .read_key:
+    mov ah, 0x01            ; 0x01 func: keystroke status
+    int 0x16
+    jz .input
+    xor ah, ah              ; 0x00 func: keyboard read
+    int 0x16
+    jmp .read_key
+
+
     .input:
     mov ah, 0x02            ; func: shift status, store in %al
     int 0x16                ; keyboard interrupt
@@ -201,7 +212,7 @@ game_loop:
     .update_player:
         ; gravity in %al
         ; update player pos
-        movsx ax, al
+        cbw                         ; movsx ax, al
         add ax, [player_y]          ; ax = updated player y
 
         .check_top_bound:
@@ -311,7 +322,7 @@ game_loop:
 
     ; wait for timer
     mov ah, 0x86            ; func: wait
-    mov cx, 0               ; wait for one unit
+    xor cx, cx              ; wait for one unit
     mov dx, TICK_RATE       ; 60 FPS = 16667 microseconds
     int 0x15                ; system services interrupt
 

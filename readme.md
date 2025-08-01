@@ -2,6 +2,8 @@
 
 Melon game written in a 512-byte bootloader for x86 (i386).
 
+![](screenshot.gif)
+
 ## How to Run
 Build binary: `make`  
 Run in QEMU: `make run`

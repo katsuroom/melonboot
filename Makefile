@@ -1,5 +1,5 @@
 all:
-	nasm -f bin main.asm -o boot.bin
+	nasm -f bin src/main.asm -o boot.bin
 
 run:
 	qemu-system-i386 -drive format=raw,file=boot.bin
